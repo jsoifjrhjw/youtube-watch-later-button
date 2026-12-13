@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         YouTube Watch Later Button
 // @namespace    https://www.youtube.com/
-// @version      1.5.0
+// @version      1.6.0
 // @description  썸네일 오른쪽 위 버튼으로 '나중에 볼 동영상'에 저장/취소하고, 저장된 영상은 체크 표시
 // @match        https://www.youtube.com/*
 // @match        https://m.youtube.com/*
@@ -72,7 +72,10 @@
       },
       body: JSON.stringify({ context, ...body }),
     });
-    if (!res.ok) throw new Error(`요청 실패: ${res.status}`);
+    if (!res.ok) {
+      const detail = await res.text().catch(() => '');
+      throw new Error(`요청 실패: ${res.status} ${detail.slice(0, 300)}`);
+    }
     return res.json();
   };
 
@@ -145,7 +148,7 @@
 
   const checkOne = async (videoId) => {
     try {
-      const data = await innertube('playlist/get_add_to_playlist', { videoId });
+      const data = await innertube('playlist/get_add_to_playlist', { videoIds: [videoId] });
       const playlists = data.playlists || [];
       const wl = playlists.find((pl) => pl.playlistId === 'WL' || pl.playlistAddToOptionRenderer?.playlistId === 'WL');
       const renderer = wl?.playlistAddToOptionRenderer || wl;
