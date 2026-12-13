@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         YouTube Watch Later Button
 // @namespace    https://www.youtube.com/
-// @version      1.2.1
+// @version      1.3.0
 // @description  썸네일 오른쪽 위 버튼으로 '나중에 볼 동영상'에 저장/취소하고, 저장된 영상은 체크 표시
 // @match        https://www.youtube.com/*
 // @match        https://m.youtube.com/*
@@ -88,8 +88,9 @@
   };
 
   const syncSavedFromPlaylist = async () => {
+    const found = new Set();
+    // 1차: 내부 API로 재생목록 읽기
     try {
-      const found = new Set();
       let data = await innertube('browse', { browseId: 'VLWL' });
       for (let page = 0; page < 20; page++) {
         const continuations = [];
@@ -97,14 +98,31 @@
         if (!continuations.length) break;
         data = await innertube('browse', { continuation: continuations[0] });
       }
-      if (found.size) {
-        saved.clear();
-        found.forEach((id) => saved.add(id));
-        persist();
-        document.querySelectorAll(`.${BUTTON_CLASS}`).forEach((btn) => paint(btn, btn.dataset.videoId));
-      }
     } catch (err) {
-      console.error('[YT WL Button] 저장 목록 동기화 실패', err);
+      console.error('[YT WL Button] API 동기화 실패, 페이지 방식으로 재시도', err);
+    }
+    // 2차: 재생목록 페이지를 직접 읽어 영상 ID 추출
+    if (!found.size) {
+      try {
+        const res = await fetch(`${location.origin}/playlist?list=WL`, { credentials: 'include' });
+        const html = await res.text();
+        for (const m of html.matchAll(/"playlistVideoRenderer":\{"videoId":"([\w-]{11})"/g)) {
+          found.add(m[1]);
+        }
+        if (!found.size) {
+          for (const m of html.matchAll(/"videoId":"([\w-]{11})","thumbnail"/g)) {
+            found.add(m[1]);
+          }
+        }
+      } catch (err) {
+        console.error('[YT WL Button] 페이지 동기화 실패', err);
+      }
+    }
+    if (found.size) {
+      saved.clear();
+      found.forEach((id) => saved.add(id));
+      persist();
+      document.querySelectorAll(`.${BUTTON_CLASS}`).forEach((btn) => paint(btn, btn.dataset.videoId));
     }
   };
 
