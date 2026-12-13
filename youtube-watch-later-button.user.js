@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         YouTube Watch Later Button
 // @namespace    https://www.youtube.com/
-// @version      1.3.0
+// @version      1.4.0
 // @description  썸네일 오른쪽 위 버튼으로 '나중에 볼 동영상'에 저장/취소하고, 저장된 영상은 체크 표시
 // @match        https://www.youtube.com/*
 // @match        https://m.youtube.com/*
@@ -78,9 +78,15 @@
   const collectVideoIds = (node, out, continuations) => {
     if (!node || typeof node !== 'object') return;
     if (node.playlistVideoRenderer?.videoId) out.add(node.playlistVideoRenderer.videoId);
+    // 2026년 새 구조: lockupViewModel.contentId
+    if (node.lockupViewModel?.contentId && /^[\w-]{11}$/.test(node.lockupViewModel.contentId)) {
+      out.add(node.lockupViewModel.contentId);
+    }
     if (node.continuationItemRenderer?.continuationEndpoint?.continuationCommand?.token) {
       continuations.push(node.continuationItemRenderer.continuationEndpoint.continuationCommand.token);
     }
+    const vmToken = node.continuationItemViewModel?.continuationCommand?.innertubeCommand?.continuationCommand?.token;
+    if (vmToken) continuations.push(vmToken);
     for (const value of Object.values(node)) {
       if (Array.isArray(value)) value.forEach((v) => collectVideoIds(v, out, continuations));
       else if (value && typeof value === 'object') collectVideoIds(value, out, continuations);
@@ -107,6 +113,9 @@
         const res = await fetch(`${location.origin}/playlist?list=WL`, { credentials: 'include' });
         const html = await res.text();
         for (const m of html.matchAll(/"playlistVideoRenderer":\{"videoId":"([\w-]{11})"/g)) {
+          found.add(m[1]);
+        }
+        for (const m of html.matchAll(/"contentId":"([\w-]{11})"/g)) {
           found.add(m[1]);
         }
         if (!found.size) {
