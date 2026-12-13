@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         YouTube Watch Later Button
 // @namespace    https://www.youtube.com/
-// @version      1.4.0
+// @version      1.5.0
 // @description  썸네일 오른쪽 위 버튼으로 '나중에 볼 동영상'에 저장/취소하고, 저장된 영상은 체크 표시
 // @match        https://www.youtube.com/*
 // @match        https://m.youtube.com/*
@@ -66,6 +66,8 @@
         'Content-Type': 'application/json',
         'Authorization': auth,
         'X-Origin': location.origin,
+        'X-Goog-AuthUser': '0',
+        'X-Youtube-Client-Name': '1',
         'X-Youtube-Client-Version': context.client?.clientVersion || '',
       },
       body: JSON.stringify({ context, ...body }),
@@ -133,6 +135,53 @@
       persist();
       document.querySelectorAll(`.${BUTTON_CLASS}`).forEach((btn) => paint(btn, btn.dataset.videoId));
     }
+  };
+
+
+  // 화면에 보이는 영상마다 '나중에 볼 동영상'에 들어 있는지 직접 확인
+  const checkedIds = new Set();
+  let checkQueue = [];
+  let checking = false;
+
+  const checkOne = async (videoId) => {
+    try {
+      const data = await innertube('playlist/get_add_to_playlist', { videoId });
+      const playlists = data.playlists || [];
+      const wl = playlists.find((pl) => pl.playlistId === 'WL' || pl.playlistAddToOptionRenderer?.playlistId === 'WL');
+      const renderer = wl?.playlistAddToOptionRenderer || wl;
+      const contains = renderer?.containsSelectedVideos === 'ALL' || renderer?.containsSelectedVideos === true;
+      if (contains && !saved.has(videoId)) {
+        saved.add(videoId);
+        persist();
+        paintAll(videoId);
+      } else if (!contains && saved.has(videoId)) {
+        saved.delete(videoId);
+        persist();
+        paintAll(videoId);
+      }
+    } catch (err) {
+      console.error('[YT WL Button] 저장 여부 확인 실패', videoId, err);
+    }
+  };
+
+  const runCheckQueue = async () => {
+    if (checking) return;
+    checking = true;
+    while (checkQueue.length) {
+      const videoId = checkQueue.shift();
+      if (checkedIds.has(videoId)) continue;
+      checkedIds.add(videoId);
+      await checkOne(videoId);
+    }
+    checking = false;
+  };
+
+  const queueChecks = () => {
+    document.querySelectorAll(`.${BUTTON_CLASS}`).forEach((btn) => {
+      const id = btn.dataset.videoId;
+      if (id && !checkedIds.has(id) && !checkQueue.includes(id)) checkQueue.push(id);
+    });
+    runCheckQueue();
   };
 
   const editWatchLater = async (videoId, add) => {
@@ -268,11 +317,14 @@
     requestAnimationFrame(() => {
       scheduled = false;
       scan();
+      clearTimeout(scheduleScan._t);
+      scheduleScan._t = setTimeout(queueChecks, 800);
     });
   };
 
   new MutationObserver(scheduleScan).observe(document.body, { childList: true, subtree: true });
   document.addEventListener('yt-navigate-finish', scheduleScan);
   scan();
-  syncSavedFromPlaylist();
+  syncSavedFromPlaylist().then(queueChecks);
+  setTimeout(queueChecks, 1500);
 })();
