@@ -1,9 +1,10 @@
 // ==UserScript==
 // @name         YouTube Watch Later Button
 // @namespace    https://www.youtube.com/
-// @version      1.0.0
+// @version      1.1.0
 // @description  썸네일 오른쪽 위 버튼으로 '나중에 볼 동영상'에 저장/취소하고, 저장된 영상은 체크 표시
 // @match        https://www.youtube.com/*
+// @match        https://m.youtube.com/*
 // @run-at       document-idle
 // @grant        none
 // ==/UserScript==
@@ -44,7 +45,7 @@
     const sapisid = getCookie('SAPISID') || getCookie('__Secure-3PAPISID');
     if (!sapisid) return null;
     const timestamp = Math.floor(Date.now() / 1000);
-    const hash = await sha1(`${timestamp} ${sapisid} https://www.youtube.com`);
+    const hash = await sha1(`${timestamp} ${sapisid} ${location.origin}`);
     return `SAPISIDHASH ${timestamp}_${hash}`;
   };
 
@@ -61,13 +62,13 @@
       ? { action: 'ACTION_ADD_VIDEO', addedVideoId: videoId }
       : { action: 'ACTION_REMOVE_VIDEO_BY_VIDEO_ID', removedVideoId: videoId };
 
-    const res = await fetch(`https://www.youtube.com/youtubei/v1/browse/edit_playlist?key=${apiKey}&prettyPrint=false`, {
+    const res = await fetch(`${location.origin}/youtubei/v1/browse/edit_playlist?key=${apiKey}&prettyPrint=false`, {
       method: 'POST',
       credentials: 'include',
       headers: {
         'Content-Type': 'application/json',
         'Authorization': auth,
-        'X-Origin': 'https://www.youtube.com',
+        'X-Origin': location.origin,
         'X-Youtube-Client-Name': String(context.client?.clientName === 'WEB' ? 1 : 1),
         'X-Youtube-Client-Version': context.client?.clientVersion || '',
       },
@@ -166,7 +167,7 @@
     const videoId = videoIdFromHref(anchor.getAttribute('href') || '');
     if (!videoId) return;
 
-    const container = anchor.closest('ytd-thumbnail, yt-thumbnail-view-model') || anchor;
+    const container = anchor.closest('ytd-thumbnail, yt-thumbnail-view-model, .video-thumbnail-container-compact, .media-item-thumbnail-container') || anchor;
     if (container.querySelector(`:scope > .${BUTTON_CLASS}`)) return;
 
     if (getComputedStyle(container).position === 'static') {
@@ -183,8 +184,15 @@
   };
 
   const scan = () => {
-    document.querySelectorAll('a#thumbnail[href*="/watch"], a.yt-lockup-view-model__content-image[href*="/watch"]')
-      .forEach(attach);
+    document.querySelectorAll([
+      'a#thumbnail[href*="/watch"]',
+      'a.yt-lockup-view-model__content-image[href*="/watch"]',
+      // 모바일 사이트 (m.youtube.com)
+      'a.media-item-thumbnail-container[href*="/watch"]',
+      'ytm-video-with-context-renderer a[href*="/watch"]:has(img)',
+      'ytm-compact-video-renderer a[href*="/watch"]:has(img)',
+      'ytm-media-item a[href*="/watch"]:has(img)',
+    ].join(', ')).forEach(attach);
   };
 
   let scheduled = false;
