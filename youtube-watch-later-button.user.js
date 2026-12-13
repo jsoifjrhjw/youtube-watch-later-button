@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         YouTube Watch Later Button
 // @namespace    https://www.youtube.com/
-// @version      1.6.0
+// @version      1.6.1
 // @description  썸네일 오른쪽 위 버튼으로 '나중에 볼 동영상'에 저장/취소하고, 저장된 영상은 체크 표시
 // @match        https://www.youtube.com/*
 // @match        https://m.youtube.com/*
@@ -148,11 +148,21 @@
 
   const checkOne = async (videoId) => {
     try {
-      const data = await innertube('playlist/get_add_to_playlist', { videoIds: [videoId] });
-      const playlists = data.playlists || [];
-      const wl = playlists.find((pl) => pl.playlistId === 'WL' || pl.playlistAddToOptionRenderer?.playlistId === 'WL');
-      const renderer = wl?.playlistAddToOptionRenderer || wl;
-      const contains = renderer?.containsSelectedVideos === 'ALL' || renderer?.containsSelectedVideos === true;
+      const data = await innertube('playlist/get_add_to_playlist', { videoIds: [videoId], excludeWatchLater: false });
+      // 응답 구조가 바뀌어도 찾을 수 있게 playlistAddToOptionRenderer를 재귀 탐색
+      const renderers = [];
+      const walk = (node) => {
+        if (!node || typeof node !== 'object') return;
+        if (node.playlistAddToOptionRenderer) renderers.push(node.playlistAddToOptionRenderer);
+        Object.values(node).forEach((v) => {
+          if (Array.isArray(v)) v.forEach(walk);
+          else walk(v);
+        });
+      };
+      walk(data);
+      const renderer = renderers.find((r) => r.playlistId === 'WL');
+      if (!renderer) return; // 못 찾으면 기존 표시를 지우지 않음
+      const contains = renderer.containsSelectedVideos === 'ALL' || renderer.containsSelectedVideos === true;
       if (contains && !saved.has(videoId)) {
         saved.add(videoId);
         persist();
