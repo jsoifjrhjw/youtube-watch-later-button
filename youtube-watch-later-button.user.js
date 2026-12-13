@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         YouTube Watch Later Button
 // @namespace    https://www.youtube.com/
-// @version      1.6.2
+// @version      1.6.3
 // @description  썸네일 오른쪽 위 버튼으로 '나중에 볼 동영상'에 저장/취소하고, 저장된 영상은 체크 표시
 // @match        https://www.youtube.com/*
 // @match        https://m.youtube.com/*
@@ -163,7 +163,7 @@
       const renderer = renderers.find((r) => r.playlistId === 'WL');
       if (!checkOne._logged) {
         checkOne._logged = true;
-        console.log('[YT WL Button] 확인 응답 재생목록:', renderers.map((r) => [r.playlistId, r.containsSelectedVideos]));
+        console.log('[YT WL Button] 확인 응답 재생목록:', JSON.stringify(renderers.map((r) => [r.playlistId, r.containsSelectedVideos])));
       }
       if (!renderer) return; // 못 찾으면 기존 표시를 지우지 않음
       const contains = renderer.containsSelectedVideos === 'ALL' || renderer.containsSelectedVideos === true;
