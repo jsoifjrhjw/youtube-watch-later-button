@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         YouTube Watch Later Button
 // @namespace    https://www.youtube.com/
-// @version      1.1.0
+// @version      1.2.0
 // @description  썸네일 오른쪽 위 버튼으로 '나중에 볼 동영상'에 저장/취소하고, 저장된 영상은 체크 표시
 // @match        https://www.youtube.com/*
 // @match        https://m.youtube.com/*
@@ -49,38 +49,68 @@
     return `SAPISIDHASH ${timestamp}_${hash}`;
   };
 
-  const editWatchLater = async (videoId, add) => {
+
+  const innertube = async (endpoint, body) => {
     const ytcfg = window.ytcfg;
     const apiKey = ytcfg?.get?.('INNERTUBE_API_KEY');
     const context = ytcfg?.get?.('INNERTUBE_CONTEXT');
     if (!apiKey || !context) throw new Error('INNERTUBE 설정을 찾을 수 없음');
-
     const auth = await authHeader();
     if (!auth) throw new Error('로그인 쿠키를 찾을 수 없음');
-
-    const action = add
-      ? { action: 'ACTION_ADD_VIDEO', addedVideoId: videoId }
-      : { action: 'ACTION_REMOVE_VIDEO_BY_VIDEO_ID', removedVideoId: videoId };
-
-    const res = await fetch(`${location.origin}/youtubei/v1/browse/edit_playlist?key=${apiKey}&prettyPrint=false`, {
+    const res = await fetch(`${location.origin}/youtubei/v1/${endpoint}?key=${apiKey}&prettyPrint=false`, {
       method: 'POST',
       credentials: 'include',
       headers: {
         'Content-Type': 'application/json',
         'Authorization': auth,
         'X-Origin': location.origin,
-        'X-Youtube-Client-Name': String(context.client?.clientName === 'WEB' ? 1 : 1),
         'X-Youtube-Client-Version': context.client?.clientVersion || '',
       },
-      body: JSON.stringify({
-        context,
-        playlistId: 'WL',
-        actions: [action],
-      }),
+      body: JSON.stringify({ context, ...body }),
     });
-
     if (!res.ok) throw new Error(`요청 실패: ${res.status}`);
-    const data = await res.json().catch(() => ({}));
+    return res.json();
+  };
+
+  // 이미 '나중에 볼 동영상'에 들어 있는 영상들을 읽어와 체크 표시에 반영
+  const collectVideoIds = (node, out, continuations) => {
+    if (!node || typeof node !== 'object') return;
+    if (node.playlistVideoRenderer?.videoId) out.add(node.playlistVideoRenderer.videoId);
+    if (node.continuationItemRenderer?.continuationEndpoint?.continuationCommand?.token) {
+      continuations.push(node.continuationItemRenderer.continuationEndpoint.continuationCommand.token);
+    }
+    for (const value of Object.values(node)) {
+      if (Array.isArray(value)) value.forEach((v) => collectVideoIds(v, out, continuations));
+      else if (value && typeof value === 'object') collectVideoIds(value, out, continuations);
+    }
+  };
+
+  const syncSavedFromPlaylist = async () => {
+    try {
+      const found = new Set();
+      let data = await innertube('browse', { browseId: 'VLWL' });
+      for (let page = 0; page < 20; page++) {
+        const continuations = [];
+        collectVideoIds(data, found, continuations);
+        if (!continuations.length) break;
+        data = await innertube('browse', { continuation: continuations[0] });
+      }
+      if (found.size) {
+        saved.clear();
+        found.forEach((id) => saved.add(id));
+        persist();
+        document.querySelectorAll(`.${BUTTON_CLASS}`).forEach((btn) => paint(btn, btn.dataset.videoId));
+      }
+    } catch (err) {
+      console.error('[YT WL Button] 저장 목록 동기화 실패', err);
+    }
+  };
+
+  const editWatchLater = async (videoId, add) => {
+    const action = add
+      ? { action: 'ACTION_ADD_VIDEO', addedVideoId: videoId }
+      : { action: 'ACTION_REMOVE_VIDEO_BY_VIDEO_ID', removedVideoId: videoId };
+    const data = await innertube('browse/edit_playlist', { playlistId: 'WL', actions: [action] });
     if (data.status && data.status !== 'STATUS_SUCCEEDED') {
       throw new Error(`처리 실패: ${data.status}`);
     }
@@ -167,8 +197,15 @@
     const videoId = videoIdFromHref(anchor.getAttribute('href') || '');
     if (!videoId) return;
 
-    const container = anchor.closest('ytd-thumbnail, yt-thumbnail-view-model, .video-thumbnail-container-compact, .media-item-thumbnail-container') || anchor;
-    if (container.querySelector(`:scope > .${BUTTON_CLASS}`)) return;
+    const container = anchor.closest('ytd-thumbnail, yt-thumbnail-view-model, .video-thumbnail-container-compact, .media-item-thumbnail-container, yt-lockup-view-model') || anchor;
+    const existing = container.querySelector(`:scope > .${BUTTON_CLASS}`);
+    if (existing) {
+      if (existing.dataset.videoId !== videoId) {
+        existing.dataset.videoId = videoId;
+        paint(existing, videoId);
+      }
+      return;
+    }
 
     if (getComputedStyle(container).position === 'static') {
       container.style.position = 'relative';
@@ -179,20 +216,20 @@
     btn.className = BUTTON_CLASS;
     btn.dataset.videoId = videoId;
     paint(btn, videoId);
-    btn.addEventListener('click', (e) => onClick(e, videoId), true);
+    btn.addEventListener('click', (e) => onClick(e, btn.dataset.videoId), true);
     container.appendChild(btn);
   };
 
   const scan = () => {
-    document.querySelectorAll([
-      'a#thumbnail[href*="/watch"]',
-      'a.yt-lockup-view-model__content-image[href*="/watch"]',
-      // 모바일 사이트 (m.youtube.com)
-      'a.media-item-thumbnail-container[href*="/watch"]',
-      'ytm-video-with-context-renderer a[href*="/watch"]:has(img)',
-      'ytm-compact-video-renderer a[href*="/watch"]:has(img)',
-      'ytm-media-item a[href*="/watch"]:has(img)',
-    ].join(', ')).forEach(attach);
+    document.querySelectorAll('a[href*="/watch?v="]').forEach((anchor) => {
+      // 썸네일 링크만: 이미지가 들어 있거나 썸네일 컨테이너인 경우
+      if (anchor.querySelector('img, yt-image, .yt-core-image') ||
+          anchor.id === 'thumbnail' ||
+          anchor.classList.contains('media-item-thumbnail-container') ||
+          anchor.classList.contains('yt-lockup-view-model__content-image')) {
+        attach(anchor);
+      }
+    });
   };
 
   let scheduled = false;
@@ -208,4 +245,5 @@
   new MutationObserver(scheduleScan).observe(document.body, { childList: true, subtree: true });
   document.addEventListener('yt-navigate-finish', scheduleScan);
   scan();
+  syncSavedFromPlaylist();
 })();
