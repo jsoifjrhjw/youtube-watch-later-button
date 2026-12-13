@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         YouTube Watch Later Button
 // @namespace    https://www.youtube.com/
-// @version      1.6.3
+// @version      1.6.4
 // @description  썸네일 오른쪽 위 버튼으로 '나중에 볼 동영상'에 저장/취소하고, 저장된 영상은 체크 표시
 // @match        https://www.youtube.com/*
 // @match        https://m.youtube.com/*
@@ -59,17 +59,31 @@
     if (!apiKey || !context) throw new Error('INNERTUBE 설정을 찾을 수 없음');
     const auth = await authHeader();
     if (!auth) throw new Error('로그인 쿠키를 찾을 수 없음');
+    // 여러 구글 계정에 로그인돼 있으면 AuthUser가 계정을 가른다. 0으로 고정하면
+    // 다른 계정의 '나중에 볼 동영상'을 읽고 쓰게 되므로 페이지의 세션 인덱스를 쓴다.
+    const sessionIndex = ytcfg.get?.('SESSION_INDEX');
+    const visitorData = ytcfg.get?.('VISITOR_DATA') || context.client?.visitorData;
+    const clientNameId = ytcfg.get?.('INNERTUBE_CONTEXT_CLIENT_NAME')
+      || (context.client?.clientName === 'MWEB' ? '2' : '1');
+    const headers = {
+      'Content-Type': 'application/json',
+      'Authorization': auth,
+      'X-Origin': location.origin,
+      'X-Goog-AuthUser': String(sessionIndex ?? '0'),
+      'X-Youtube-Client-Name': String(clientNameId),
+      'X-Youtube-Client-Version': context.client?.clientVersion || '',
+    };
+    if (visitorData) headers['X-Goog-Visitor-Id'] = visitorData;
+    if (ytcfg.get?.('LOGGED_IN')) headers['X-Youtube-Bootstrap-Logged-In'] = 'true';
+    if (!innertube._logged) {
+      innertube._logged = true;
+      console.log('[YT WL Button] 요청 계정 인덱스:', headers['X-Goog-AuthUser'],
+        '클라이언트:', context.client?.clientName, clientNameId);
+    }
     const res = await fetch(`${location.origin}/youtubei/v1/${endpoint}?key=${apiKey}&prettyPrint=false`, {
       method: 'POST',
       credentials: 'include',
-      headers: {
-        'Content-Type': 'application/json',
-        'Authorization': auth,
-        'X-Origin': location.origin,
-        'X-Goog-AuthUser': '0',
-        'X-Youtube-Client-Name': '1',
-        'X-Youtube-Client-Version': context.client?.clientVersion || '',
-      },
+      headers,
       body: JSON.stringify({ context, ...body }),
     });
     if (!res.ok) {
@@ -171,11 +185,9 @@
         saved.add(videoId);
         persist();
         paintAll(videoId);
-      } else if (!contains && saved.has(videoId)) {
-        saved.delete(videoId);
-        persist();
-        paintAll(videoId);
       }
+      // contains가 false여도 기존 체크는 지우지 않는다. 계정/응답이 어긋난 경우
+      // 멀쩡한 체크 기록까지 날아가는 걸 막기 위해서다. 제거는 버튼 클릭으로만.
     } catch (err) {
       console.error('[YT WL Button] 저장 여부 확인 실패', videoId, err);
     }
