@@ -1,10 +1,12 @@
 // ==UserScript==
 // @name         YouTube Watch Later Button
 // @namespace    https://www.youtube.com/
-// @version      1.2.0
+// @version      1.2.1
 // @description  썸네일 오른쪽 위 버튼으로 '나중에 볼 동영상'에 저장/취소하고, 저장된 영상은 체크 표시
 // @match        https://www.youtube.com/*
 // @match        https://m.youtube.com/*
+// @updateURL    https://raw.githubusercontent.com/jsoifjrhjw/youtube-watch-later-button/main/youtube-watch-later-button.user.js
+// @downloadURL  https://raw.githubusercontent.com/jsoifjrhjw/youtube-watch-later-button/main/youtube-watch-later-button.user.js
 // @run-at       document-idle
 // @grant        none
 // ==/UserScript==
