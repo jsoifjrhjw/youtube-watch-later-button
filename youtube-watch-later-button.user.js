@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         YouTube Watch Later Button
 // @namespace    https://www.youtube.com/
-// @version      1.7.3
+// @version      1.7.4
 // @description  썸네일 오른쪽 위 버튼으로 '나중에 볼 동영상'에 저장/취소하고, 저장된 영상은 체크 표시
 // @match        https://www.youtube.com/*
 // @match        https://m.youtube.com/*
@@ -316,32 +316,32 @@
     if (!videoId) return;
     if (inPlaylistPanel(anchor) || inShorts(anchor)) return;
 
-    // DOM 구조를 건드리지 않는다. 버튼은 링크의 부모에 형제로 얹고,
-    // 위치는 썸네일 링크의 좌표에 맞춰 왼쪽 위에 둔다.
-    const parent = anchor.parentElement;
-    if (!parent) return;
-    if (getComputedStyle(parent).position === 'static') {
-      parent.style.position = 'relative';
-    }
-    let btn = parent.querySelector(`:scope > .${BUTTON_CLASS}`);
+    // 1.6.4까지 클릭이 정상이던 방식: 썸네일 컨테이너에 버튼을 얹는다.
+    const container = anchor.closest(
+      'ytd-thumbnail, yt-thumbnail-view-model, .video-thumbnail-container-compact, ' +
+      '.media-item-thumbnail-container, yt-lockup-view-model'
+    ) || anchor.parentElement;
+    if (!container) return;
+    let btn = container.querySelector(`:scope > .${BUTTON_CLASS}`);
     if (!btn) {
+      if (getComputedStyle(container).position === 'static') {
+        container.style.position = 'relative';
+      }
       btn = document.createElement('div');
       btn.setAttribute('role', 'button');
       btn.className = BUTTON_CLASS;
       btn.addEventListener('click', (e) => onClick(e, btn.dataset.videoId), true);
-      parent.appendChild(btn);
+      container.appendChild(btn);
     }
     if (btn.dataset.videoId !== videoId) {
       btn.dataset.videoId = videoId;
       paint(btn, videoId);
     }
-    btn.style.left = `${anchor.offsetLeft + 8}px`;
-    btn.style.top = `${anchor.offsetTop + 8}px`;
   };
 
   const scan = () => {
     document.querySelectorAll(`.${BUTTON_CLASS}`).forEach((btn) => {
-      const host = btn.parentElement?.querySelector(':scope > a[href], :scope > .yt-wl-wrap > a[href]');
+      const host = btn.parentElement?.querySelector('a[href*="/watch?v="]');
       const hostId = host ? videoIdFromHref(host.getAttribute('href') || '') : null;
       if (inPlaylistPanel(btn) || inShorts(btn) || !hostId) btn.remove();
     });
