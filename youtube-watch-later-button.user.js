@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         YouTube Watch Later Button
 // @namespace    https://www.youtube.com/
-// @version      1.7.0
+// @version      1.7.1
 // @description  썸네일 오른쪽 위 버튼으로 '나중에 볼 동영상'에 저장/취소하고, 저장된 영상은 체크 표시
 // @match        https://www.youtube.com/*
 // @match        https://m.youtube.com/*
@@ -300,6 +300,12 @@
     }
   };
 
+  const inShorts = (el) => !!el.closest(
+    'ytd-rich-shelf-renderer[is-shorts], ytd-reel-shelf-renderer, ' +
+    'ytm-shorts-lockup-view-model, ytd-shorts-lockup-view-model, [is-shorts], ' +
+    'a[href*="/shorts/"]'
+  );
+
   const inPlaylistPanel = (anchor) => !!anchor.closest(
     'ytd-playlist-panel-renderer, ytd-playlist-panel-video-renderer, #playlist, ' +
     'ytm-playlist-panel-renderer, .playlist-panel, [class*="playlist-panel"]'
@@ -308,7 +314,7 @@
   const attach = (anchor) => {
     const videoId = videoIdFromHref(anchor.getAttribute('href') || '');
     if (!videoId) return;
-    if (inPlaylistPanel(anchor)) return;
+    if (inPlaylistPanel(anchor) || inShorts(anchor)) return;
 
     const container = anchor;
     const existing = container.querySelector(`:scope > .${BUTTON_CLASS}`);
@@ -325,8 +331,8 @@
     }
     container.style.display = 'block';
 
-    const btn = document.createElement('button');
-    btn.type = 'button';
+    const btn = document.createElement('div');
+    btn.setAttribute('role', 'button');
     btn.className = BUTTON_CLASS;
     btn.dataset.videoId = videoId;
     paint(btn, videoId);
@@ -336,7 +342,9 @@
 
   const scan = () => {
     document.querySelectorAll(`.${BUTTON_CLASS}`).forEach((btn) => {
-      if (inPlaylistPanel(btn)) btn.remove();
+      const host = btn.closest('a[href]');
+      const hostId = host ? videoIdFromHref(host.getAttribute('href') || '') : null;
+      if (inPlaylistPanel(btn) || inShorts(btn) || !hostId) btn.remove();
     });
     document.querySelectorAll('a[href*="/watch?v="]').forEach((anchor) => {
       // 썸네일 링크만: 이미지가 들어 있거나 썸네일 컨테이너인 경우
