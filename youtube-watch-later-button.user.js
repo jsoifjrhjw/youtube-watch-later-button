@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         YouTube Watch Later Button
 // @namespace    https://www.youtube.com/
-// @version      1.6.4
+// @version      1.7.0
 // @description  썸네일 오른쪽 위 버튼으로 '나중에 볼 동영상'에 저장/취소하고, 저장된 영상은 체크 표시
 // @match        https://www.youtube.com/*
 // @match        https://m.youtube.com/*
@@ -300,11 +300,17 @@
     }
   };
 
+  const inPlaylistPanel = (anchor) => !!anchor.closest(
+    'ytd-playlist-panel-renderer, ytd-playlist-panel-video-renderer, #playlist, ' +
+    'ytm-playlist-panel-renderer, .playlist-panel, [class*="playlist-panel"]'
+  );
+
   const attach = (anchor) => {
     const videoId = videoIdFromHref(anchor.getAttribute('href') || '');
     if (!videoId) return;
+    if (inPlaylistPanel(anchor)) return;
 
-    const container = anchor.closest('ytd-thumbnail, yt-thumbnail-view-model, .video-thumbnail-container-compact, .media-item-thumbnail-container, yt-lockup-view-model') || anchor;
+    const container = anchor;
     const existing = container.querySelector(`:scope > .${BUTTON_CLASS}`);
     if (existing) {
       if (existing.dataset.videoId !== videoId) {
@@ -317,6 +323,7 @@
     if (getComputedStyle(container).position === 'static') {
       container.style.position = 'relative';
     }
+    container.style.display = 'block';
 
     const btn = document.createElement('button');
     btn.type = 'button';
@@ -328,6 +335,9 @@
   };
 
   const scan = () => {
+    document.querySelectorAll(`.${BUTTON_CLASS}`).forEach((btn) => {
+      if (inPlaylistPanel(btn)) btn.remove();
+    });
     document.querySelectorAll('a[href*="/watch?v="]').forEach((anchor) => {
       // 썸네일 링크만: 이미지가 들어 있거나 썸네일 컨테이너인 경우
       if (anchor.querySelector('img, yt-image, .yt-core-image') ||
