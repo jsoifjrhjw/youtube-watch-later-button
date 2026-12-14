@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         YouTube Watch Later Button
 // @namespace    https://www.youtube.com/
-// @version      1.7.2
+// @version      1.7.3
 // @description  썸네일 오른쪽 위 버튼으로 '나중에 볼 동영상'에 저장/취소하고, 저장된 영상은 체크 표시
 // @match        https://www.youtube.com/*
 // @match        https://m.youtube.com/*
@@ -316,39 +316,32 @@
     if (!videoId) return;
     if (inPlaylistPanel(anchor) || inShorts(anchor)) return;
 
-    // 버튼을 링크 안에 넣으면 유튜브 이동 처리가 썸네일 클릭을 취소한다.
-    // 링크를 감싸는 래퍼를 만들어 버튼을 링크 바깥 형제로 얹는다.
-    let wrap = anchor.parentElement?.classList.contains('yt-wl-wrap')
-      ? anchor.parentElement : null;
-    if (!wrap) {
-      wrap = document.createElement('div');
-      wrap.className = 'yt-wl-wrap';
-      wrap.style.position = 'relative';
-      wrap.style.display = 'block';
-      anchor.parentElement.insertBefore(wrap, anchor);
-      wrap.appendChild(anchor);
+    // DOM 구조를 건드리지 않는다. 버튼은 링크의 부모에 형제로 얹고,
+    // 위치는 썸네일 링크의 좌표에 맞춰 왼쪽 위에 둔다.
+    const parent = anchor.parentElement;
+    if (!parent) return;
+    if (getComputedStyle(parent).position === 'static') {
+      parent.style.position = 'relative';
     }
-    const existing = wrap.querySelector(`:scope > .${BUTTON_CLASS}`);
-    if (existing) {
-      if (existing.dataset.videoId !== videoId) {
-        existing.dataset.videoId = videoId;
-        paint(existing, videoId);
-      }
-      return;
+    let btn = parent.querySelector(`:scope > .${BUTTON_CLASS}`);
+    if (!btn) {
+      btn = document.createElement('div');
+      btn.setAttribute('role', 'button');
+      btn.className = BUTTON_CLASS;
+      btn.addEventListener('click', (e) => onClick(e, btn.dataset.videoId), true);
+      parent.appendChild(btn);
     }
-
-    const btn = document.createElement('div');
-    btn.setAttribute('role', 'button');
-    btn.className = BUTTON_CLASS;
-    btn.dataset.videoId = videoId;
-    paint(btn, videoId);
-    btn.addEventListener('click', (e) => onClick(e, btn.dataset.videoId), true);
-    wrap.appendChild(btn);
+    if (btn.dataset.videoId !== videoId) {
+      btn.dataset.videoId = videoId;
+      paint(btn, videoId);
+    }
+    btn.style.left = `${anchor.offsetLeft + 8}px`;
+    btn.style.top = `${anchor.offsetTop + 8}px`;
   };
 
   const scan = () => {
     document.querySelectorAll(`.${BUTTON_CLASS}`).forEach((btn) => {
-      const host = btn.parentElement?.querySelector(':scope > a[href]');
+      const host = btn.parentElement?.querySelector(':scope > a[href], :scope > .yt-wl-wrap > a[href]');
       const hostId = host ? videoIdFromHref(host.getAttribute('href') || '') : null;
       if (inPlaylistPanel(btn) || inShorts(btn) || !hostId) btn.remove();
     });
